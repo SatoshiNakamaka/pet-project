@@ -1,0 +1,1424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SpaceX — The Architecture of Reusability</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-surface: rgba(12, 16, 28, 0.52);
+      --bg-surface-hover: rgba(20, 28, 48, 0.72);
+      --border-subtle: rgba(255, 255, 255, 0.11);
+      --border-active: rgba(255, 255, 255, 0.28);
+      --text-primary: #f5f7fa;
+      --text-secondary: #a1b0c8;
+      --text-muted: #6c7d99;
+      --accent-blue: #38bdf8;
+      --accent-orange: #fb923c;
+      --accent-emerald: #34d399;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background-color: #03050a;
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      overflow-x: hidden;
+    }
+
+    body {
+      position: relative;
+      min-height: 100vh;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Hide native cursor on fine-pointer desktop devices */
+    @media (pointer: fine) {
+      body, a, button, .interactive-card {
+        cursor: none !important;
+      }
+    }
+
+    /* Fixed Sky & Atmospheric Canvas */
+    #sky-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: -4;
+      background: #03050a;
+      transition: background 0.08s linear;
+    }
+
+    #space-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: -3;
+      pointer-events: none;
+    }
+
+    /* Atmospheric Ambient Layer (Satellites, Planes, Clouds) */
+    #ambient-layer {
+      position: fixed;
+      inset: 0;
+      z-index: -2;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .ambient-entity {
+      position: absolute;
+      opacity: 0;
+      will-change: transform, opacity;
+      transition: opacity 0.6s ease;
+    }
+
+    /* Custom Rocket Cursor */
+    #rocket-cursor {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 44px;
+      height: 64px;
+      pointer-events: none;
+      z-index: 9999;
+      transform: translate3d(-100px, -100px, 0);
+      will-change: transform;
+      display: none;
+    }
+
+    @media (pointer: fine) {
+      #rocket-cursor {
+        display: block;
+      }
+    }
+
+    #rocket-inner {
+      width: 100%;
+      height: 100%;
+      transform-origin: 50% 45%;
+      will-change: transform;
+      filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
+    }
+
+    #cursor-flame {
+      transform-origin: 50% 0%;
+      transition: opacity 0.12s ease;
+    }
+
+    /* Click Telemetry Ping */
+    .click-ping {
+      position: fixed;
+      border-radius: 50%;
+      border: 1.5px solid rgba(56, 189, 248, 0.75);
+      pointer-events: none;
+      z-index: 9998;
+      transform: translate(-50%, -50%) scale(0.2);
+      width: 44px;
+      height: 44px;
+      animation: pingOut 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes pingOut {
+      0% { transform: translate(-50%, -50%) scale(0.2); opacity: 0.9; }
+      100% { transform: translate(-50%, -50%) scale(2.2); opacity: 0; }
+    }
+
+    /* Minimal Top Navigation */
+    header.top-nav {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 100;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 18px 36px;
+      background: linear-gradient(180deg, rgba(3, 5, 10, 0.75) 0%, rgba(3, 5, 10, 0) 100%);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--text-primary);
+      text-decoration: none;
+    }
+
+    .brand-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent-blue);
+      box-shadow: 0 0 10px var(--accent-blue);
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 24px;
+      align-items: center;
+    }
+
+    .nav-links a {
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      text-decoration: none;
+      transition: color 0.2s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--text-primary);
+    }
+
+    /* Fixed Side Telemetry HUD */
+    #telemetry-hud {
+      position: fixed;
+      right: 28px;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 90;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 14px;
+      padding: 16px 14px;
+      border-radius: 16px;
+      background: rgba(8, 12, 22, 0.55);
+      border: 1px solid var(--border-subtle);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      font-family: var(--font-mono);
+    }
+
+    .hud-metric {
+      text-align: right;
+    }
+
+    .hud-label {
+      font-size: 0.62rem;
+      letter-spacing: 0.12em;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    .hud-value {
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      margin-top: 2px;
+    }
+
+    .hud-layer-name {
+      font-size: 0.72rem;
+      color: var(--accent-blue);
+      font-weight: 500;
+    }
+
+    .altitude-track {
+      position: relative;
+      width: 3px;
+      height: 110px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 99px;
+      margin: 4px 4px 4px 0;
+    }
+
+    #altitude-fill {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 0%;
+      background: linear-gradient(180deg, var(--accent-blue), var(--accent-orange));
+      border-radius: 99px;
+    }
+
+    #altitude-pip {
+      position: absolute;
+      left: 50%;
+      top: 0%;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #fff;
+      transform: translate(-50%, -50%);
+      box-shadow: 0 0 10px rgba(255, 255, 255, 0.9);
+    }
+
+    /* Main Content Container */
+    main {
+      position: relative;
+      z-index: 10;
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 0 28px;
+    }
+
+    section.layer-section {
+      min-height: 100vh;
+      padding: 130px 0 90px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    /* Typography & Pills */
+    .layer-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      width: fit-content;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border-subtle);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--accent-blue);
+      margin-bottom: 22px;
+      backdrop-filter: blur(10px);
+    }
+
+    h1 {
+      font-size: clamp(2.6rem, 5.5vw, 4.6rem);
+      font-weight: 600;
+      letter-spacing: -0.035em;
+      line-height: 1.06;
+      max-width: 820px;
+      background: linear-gradient(180deg, #ffffff 20%, #9fb3cf 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 24px;
+    }
+
+    h2 {
+      font-size: clamp(1.9rem, 3.6vw, 2.9rem);
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      line-height: 1.14;
+      margin-bottom: 16px;
+      color: #ffffff;
+    }
+
+    .lead {
+      font-size: clamp(1.02rem, 1.4vw, 1.2rem);
+      line-height: 1.65;
+      color: var(--text-secondary);
+      max-width: 660px;
+      margin-bottom: 42px;
+    }
+
+    /* Hero Stats Grid */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin-top: 10px;
+    }
+
+    .stat-card {
+      padding: 24px;
+      border-radius: 18px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, background 0.25s ease;
+    }
+
+    .stat-card:hover {
+      transform: translateY(-4px);
+      border-color: var(--border-active);
+      background: var(--bg-surface-hover);
+    }
+
+    .stat-number {
+      font-family: var(--font-mono);
+      font-size: 2.1rem;
+      font-weight: 600;
+      color: #fff;
+      letter-spacing: -0.03em;
+    }
+
+    .stat-label {
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+      margin-top: 6px;
+      line-height: 1.4;
+    }
+
+    /* Interactive Milestone Cards */
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 20px;
+    }
+
+    .interactive-card {
+      position: relative;
+      padding: 26px;
+      border-radius: 20px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, background 0.25s ease;
+      overflow: hidden;
+    }
+
+    .interactive-card:hover {
+      transform: translateY(-5px);
+      border-color: var(--border-active);
+      background: var(--bg-surface-hover);
+    }
+
+    .card-date {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      color: var(--accent-blue);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 10px;
+    }
+
+    .card-title {
+      font-size: 1.2rem;
+      font-weight: 600;
+      color: #fff;
+      margin-bottom: 10px;
+      letter-spacing: -0.015em;
+    }
+
+    .card-body {
+      font-size: 0.92rem;
+      line-height: 1.6;
+      color: var(--text-secondary);
+    }
+
+    .card-expand-hint {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 16px;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      transition: color 0.2s ease;
+    }
+
+    .interactive-card:hover .card-expand-hint {
+      color: var(--text-primary);
+    }
+
+    .card-details {
+      max-height: 0;
+      overflow: hidden;
+      opacity: 0;
+      transition: max-height 0.4s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.35s ease, margin-top 0.35s ease;
+      border-top: 1px solid transparent;
+    }
+
+    .interactive-card.expanded .card-details {
+      max-height: 220px;
+      opacity: 1;
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top-color: var(--border-subtle);
+    }
+
+    .spec-row {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      padding: 4px 0;
+      color: var(--text-secondary);
+    }
+
+    .spec-row span:last-child {
+      color: #fff;
+    }
+
+    /* Economics Comparison Bar */
+    .econ-panel {
+      margin-top: 28px;
+      padding: 28px;
+      border-radius: 20px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      backdrop-filter: blur(18px);
+    }
+
+    .bar-row {
+      margin-bottom: 18px;
+    }
+
+    .bar-row:last-child {
+      margin-bottom: 0;
+    }
+
+    .bar-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.86rem;
+      margin-bottom: 8px;
+    }
+
+    .bar-header span:last-child {
+      font-family: var(--font-mono);
+      color: var(--accent-blue);
+    }
+
+    .bar-track {
+      height: 10px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 99px;
+      width: 0%;
+      transition: width 1.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* Scroll Reveal Animations */
+    .reveal {
+      opacity: 0;
+      transform: translateY(28px);
+      transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1), transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Final Mechazilla Catch Section */
+    #catch-section {
+      min-height: 135vh;
+      padding: 100px 0 40px;
+      justify-content: flex-end;
+      position: relative;
+    }
+
+    .catch-stage {
+      position: sticky;
+      bottom: 24px;
+      width: 100%;
+      border-radius: 24px;
+      background: rgba(7, 11, 20, 0.68);
+      border: 1px solid var(--border-subtle);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      padding: 28px 28px 0;
+      overflow: hidden;
+    }
+
+    .catch-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-bottom: 12px;
+    }
+
+    .catch-status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      background: rgba(251, 146, 60, 0.14);
+      border: 1px solid rgba(251, 146, 60, 0.4);
+      color: var(--accent-orange);
+      transition: all 0.35s ease;
+    }
+
+    .catch-status-badge.caught {
+      background: rgba(52, 211, 153, 0.16);
+      border-color: rgba(52, 211, 153, 0.55);
+      color: var(--accent-emerald);
+    }
+
+    .btn-ghost {
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border-subtle);
+      color: #fff;
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      transition: background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .btn-ghost:hover {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: var(--border-active);
+    }
+
+    #mechazilla-svg {
+      width: 100%;
+      height: 360px;
+      display: block;
+    }
+
+    .scroll-cue {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 44px;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .scroll-line {
+      width: 36px;
+      height: 1px;
+      background: var(--text-muted);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .scroll-line::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: var(--accent-blue);
+      animation: slideRight 1.8s infinite ease-in-out;
+    }
+
+    @keyframes slideRight {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(100%); }
+    }
+
+    @media (max-width: 820px) {
+      #telemetry-hud { display: none; }
+      header.top-nav { padding: 14px 18px; }
+      .nav-links { display: none; }
+      main { padding: 0 18px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Dynamic Atmospheric Sky -->
+  <div id="sky-backdrop"></div>
+  <canvas id="space-canvas"></canvas>
+
+  <!-- Ambient Layer: Satellites, Airplanes, Clouds -->
+  <div id="ambient-layer">
+    <!-- Satellite 1 -->
+    <div id="sat-1" class="ambient-entity" style="top: 18%; left: -120px;">
+      <svg width="96" height="36" viewBox="0 0 96 36" fill="none">
+        <rect x="0" y="11" width="32" height="14" rx="2" fill="#1e3a5f" stroke="#60a5fa" stroke-width="1"/>
+        <line x1="8" y1="11" x2="8" y2="25" stroke="#60a5fa" stroke-opacity="0.4"/>
+        <line x1="16" y1="11" x2="16" y2="25" stroke="#60a5fa" stroke-opacity="0.4"/>
+        <line x1="24" y1="11" x2="24" y2="25" stroke="#60a5fa" stroke-opacity="0.4"/>
+        <rect x="36" y="8" width="24" height="20" rx="3" fill="#cbd5e1"/>
+        <circle cx="48" cy="18" r="4" fill="#38bdf8"/>
+        <rect x="64" y="11" width="32" height="14" rx="2" fill="#1e3a5f" stroke="#60a5fa" stroke-width="1"/>
+        <line x1="72" y1="11" x2="72" y2="25" stroke="#60a5fa" stroke-opacity="0.4"/>
+        <line x1="80" y1="11" x2="80" y2="25" stroke="#60a5fa" stroke-opacity="0.4"/>
+        <line x1="88" y1="11" x2="88" y2="25" stroke="#60a5fa" stroke-opacity="0.4"/>
+      </svg>
+    </div>
+
+    <!-- Satellite 2 (Starlink-style flat panel) -->
+    <div id="sat-2" class="ambient-entity" style="top: 34%; right: -120px;">
+      <svg width="74" height="24" viewBox="0 0 74 24" fill="none">
+        <rect x="0" y="9" width="46" height="6" rx="1.5" fill="#334155" stroke="#94a3b8" stroke-width="0.9"/>
+        <rect x="46" y="5" width="26" height="14" rx="2" fill="#e2e8f0"/>
+        <circle cx="66" cy="12" r="2" fill="#38bdf8"/>
+      </svg>
+    </div>
+
+    <!-- Airplane 1 (Stratosphere / Troposphere boundary) -->
+    <div id="plane-1" class="ambient-entity" style="top: 26%; left: -160px;">
+      <svg width="160" height="32" viewBox="0 0 160 32" fill="none">
+        <line x1="0" y1="16" x2="95" y2="16" stroke="rgba(255,255,255,0.35)" stroke-width="2" stroke-dasharray="4 4"/>
+        <path d="M100 16 L146 16 C152 16 156 14 156 13 C156 12 152 11 145 11 L126 11 L114 3 L109 3 L116 11 L104 11 L99 6 L96 6 L99 13 L100 16 Z" fill="#f8fafc"/>
+        <path d="M126 16 L116 25 L111 25 L118 16 Z" fill="#cbd5e1"/>
+      </svg>
+    </div>
+
+    <!-- Airplane 2 (Opposite direction) -->
+    <div id="plane-2" class="ambient-entity" style="top: 52%; right: -160px;">
+      <svg width="140" height="28" viewBox="0 0 140 28" fill="none" style="transform: scaleX(-1);">
+        <line x1="0" y1="14" x2="80" y2="14" stroke="rgba(255,255,255,0.28)" stroke-width="1.5"/>
+        <path d="M84 14 L126 14 C132 14 135 12.5 135 11.5 C135 10.5 131 9.5 125 9.5 L108 9.5 L98 2.5 L94 2.5 L100 9.5 L88 9.5 L84 5.5 L81 5.5 L84 11.5 Z" fill="#e2e8f0"/>
+      </svg>
+    </div>
+
+    <!-- Troposphere Clouds -->
+    <div id="cloud-1" class="ambient-entity" style="top: 62%; left: 6%; width: 340px;">
+      <svg viewBox="0 0 340 100" fill="none">
+        <path d="M40 80 H290 C312 80 326 66 326 48 C326 32 312 20 294 20 C288 8 273 0 255 0 C235 0 218 11 211 26 C203 18 190 13 175 13 C149 13 128 29 124 50 C118 44 108 40 96 40 C75 40 58 55 56 74 C47 74 40 76 40 80 Z" fill="rgba(255,255,255,0.16)"/>
+      </svg>
+    </div>
+    <div id="cloud-2" class="ambient-entity" style="top: 74%; right: 4%; width: 420px;">
+      <svg viewBox="0 0 340 100" fill="none">
+        <path d="M20 84 H310 C328 84 338 71 338 56 C338 41 325 30 307 30 C298 14 278 4 256 4 C232 4 211 17 203 34 C194 25 178 20 162 20 C134 20 112 36 108 58 C98 51 85 48 72 48 C48 48 28 63 20 84 Z" fill="rgba(255,255,255,0.13)"/>
+      </svg>
+    </div>
+  </div>
+
+  <!-- Custom SpaceX Rocket Cursor -->
+  <div id="rocket-cursor" aria-hidden="true">
+    <div id="rocket-inner">
+      <svg viewBox="0 0 44 64" width="44" height="64" fill="none">
+        <!-- Thruster Plume -->
+        <g id="cursor-flame" opacity="0.55">
+          <path d="M18 46 Q22 64 26 46 Z" fill="url(#flameGrad)"/>
+          <path d="M20 46 Q22 57 24 46 Z" fill="#fff7ed"/>
+        </g>
+        <!-- Booster Body -->
+        <rect x="17" y="10" width="10" height="35" rx="2" fill="#f1f5f9"/>
+        <!-- Nose / Interstage -->
+        <path d="M17 11 C17 5 22 2 22 2 C22 2 27 5 27 11 Z" fill="#1e293b"/>
+        <!-- Grid Fins -->
+        <rect x="13" y="13" width="4" height="2.2" rx="0.6" fill="#64748b"/>
+        <rect x="27" y="13" width="4" height="2.2" rx="0.6" fill="#64748b"/>
+        <!-- SpaceX Stripe -->
+        <rect x="20.5" y="19" width="3" height="14" rx="1" fill="#0f172a" opacity="0.65"/>
+        <!-- Landing Legs (folded) -->
+        <path d="M17 34 L14 45 L17 45 Z" fill="#334155"/>
+        <path d="M27 34 L30 45 L27 45 Z" fill="#334155"/>
+        <!-- Engine Bell -->
+        <rect x="18.5" y="45" width="7" height="2.5" rx="0.8" fill="#475569"/>
+        <defs>
+          <linearGradient id="flameGrad" x1="22" y1="46" x2="22" y2="63" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#38bdf8"/>
+            <stop offset="0.45" stop-color="#fb923c"/>
+            <stop offset="1" stop-color="#ef4444" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+      </svg>
+    </div>
+  </div>
+
+  <!-- Top Navigation -->
+  <header class="top-nav">
+    <a href="#exosphere" class="brand">
+      <span class="brand-dot"></span>
+      SPACEX // REUSABILITY
+    </a>
+    <nav class="nav-links">
+      <a href="#thermosphere">Early Trials</a>
+      <a href="#mesosphere">Drone Ships</a>
+      <a href="#stratosphere">Cadence</a>
+      <a href="#troposphere">Starship</a>
+      <a href="#catch-section">Mechazilla</a>
+    </nav>
+  </header>
+
+  <!-- Telemetry HUD -->
+  <aside id="telemetry-hud" aria-label="Flight Telemetry">
+    <div class="hud-metric">
+      <div class="hud-label">Altitude</div>
+      <div class="hud-value" id="hud-alt">400.0 km</div>
+    </div>
+    <div class="hud-metric">
+      <div class="hud-label">Layer</div>
+      <div class="hud-layer-name" id="hud-layer">EXOSPHERE</div>
+    </div>
+    <div class="altitude-track">
+      <div id="altitude-fill"></div>
+      <div id="altitude-pip"></div>
+    </div>
+    <div class="hud-metric">
+      <div class="hud-label">Status</div>
+      <div class="hud-value" id="hud-status" style="font-size: 0.72rem; color: var(--accent-emerald);">ORBITAL</div>
+    </div>
+  </aside>
+
+  <main>
+    <!-- 1. EXOSPHERE (HERO) -->
+    <section id="exosphere" class="layer-section">
+      <div class="layer-tag">ALT 400 KM · EXOSPHERE</div>
+      <h1>Making Orbital Rockets Fly Like Airliners.</h1>
+      <p class="lead">
+        For six decades, orbital boosters were discarded into the ocean after a single flight.
+        Scroll down to descend through Earth's atmosphere and trace how SpaceX engineered propulsive
+        landing, rapid fleet reuse, and mid-air booster catches.
+      </p>
+
+      <div class="stats-grid reveal">
+        <div class="stat-card">
+          <div class="stat-number" data-count="350" data-suffix="+">0</div>
+          <div class="stat-label">Orbital-class booster landings across land &amp; sea</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-number" data-count="20" data-suffix="+">0</div>
+          <div class="stat-label">Flights achieved by single Falcon 9 fleet-leader boosters</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-number" data-count="90" data-suffix="%">0</div>
+          <div class="stat-label">Reduction in marginal launch cost to Low Earth Orbit</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-number" data-count="2024" data-suffix="">0</div>
+          <div class="stat-label">First mid-air catch of a 71-meter Super Heavy booster</div>
+        </div>
+      </div>
+
+      <div class="scroll-cue">
+        <span class="scroll-line"></span>
+        Scroll to initiate atmospheric re-entry
+      </div>
+    </section>
+
+    <!-- 2. THERMOSPHERE -->
+    <section id="thermosphere" class="layer-section">
+      <div class="layer-tag">ALT 180 KM · THERMOSPHERE</div>
+      <h2 class="reveal">The Propulsive Landing Breakthrough</h2>
+      <p class="lead reveal">
+        Before orbital recovery worked, SpaceX spent years testing vertical takeoff and vertical landing
+        (VTVL) control loops—proving a 14-story cylinder could balance on a single column of thrust.
+      </p>
+
+      <div class="cards-grid reveal">
+        <article class="interactive-card" tabindex="0">
+          <div class="card-date">2012 – 2013 · McGregor, TX</div>
+          <div class="card-title">Grasshopper &amp; F9R Dev1</div>
+          <p class="card-body">
+            Suborbital test rigs validated closed-loop hover-slam guidance, throttling Merlin engines,
+            and deploying carbon-fiber landing legs in crosswinds.
+          </p>
+          <div class="card-expand-hint">+ Click for telemetry specs</div>
+          <div class="card-details">
+            <div class="spec-row"><span>Max Hop Altitude</span><span>744 m (Grasshopper)</span></div>
+            <div class="spec-row"><span>Engine</span><span>1 × Merlin 1D</span></div>
+            <div class="spec-row"><span>Key Validation</span><span>Lateral divert &amp; hover-slam</span></div>
+          </div>
+        </article>
+
+        <article class="interactive-card" tabindex="0">
+          <div class="card-date">Dec 21, 2015 · Cape Canaveral</div>
+          <div class="card-title">Orbcomm-2: First Orbital Landing</div>
+          <p class="card-body">
+            Booster B1019 lofted 11 satellites to orbit, flipped around in vacuum, performed a boostback
+            and re-entry burn, and touched down upright at Landing Zone 1.
+          </p>
+          <div class="card-expand-hint">+ Click for telemetry specs</div>
+          <div class="card-details">
+            <div class="spec-row"><span>Booster Serial</span><span>B1019 (Falcon 9 FT)</span></div>
+            <div class="spec-row"><span>Landing Site</span><span>Landing Zone 1 (LZ-1)</span></div>
+            <div class="spec-row"><span>Re-entry Control</span><span>Hypersonic Titanium Grid Fins</span></div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 3. MESOSPHERE -->
+    <section id="mesosphere" class="layer-section">
+      <div class="layer-tag">ALT 75 KM · MESOSPHERE · ENTRY BURN</div>
+      <h2 class="reveal">Conquering the Ocean &amp; First Reflights</h2>
+      <p class="lead reveal">
+        High-energy missions leave no fuel to fly back to land. SpaceX built Autonomous Spaceport
+        Drone Ships (ASDS) to catch boosters hundreds of kilometers downrange in open Atlantic and Pacific swells.
+      </p>
+
+      <div class="cards-grid reveal">
+        <article class="interactive-card" tabindex="0">
+          <div class="card-date">Apr 8, 2016 · Atlantic Ocean</div>
+          <div class="card-title">CRS-8 Drone Ship Touchdown</div>
+          <p class="card-body">
+            After four fiery ocean attempts, Booster B1021 nailed a pinpoint touchdown on the floating
+            barge <em>Of Course I Still Love You</em>.
+          </p>
+          <div class="card-expand-hint">+ Click for telemetry specs</div>
+          <div class="card-details">
+            <div class="spec-row"><span>Platform</span><span>ASDS OCISLY (91m × 52m)</span></div>
+            <div class="spec-row"><span>Station Keeping</span><span>4 × GPS-linked thrusters</span></div>
+            <div class="spec-row"><span>Accuracy</span><span>Within 3 meters of center</span></div>
+          </div>
+        </article>
+
+        <article class="interactive-card" tabindex="0">
+          <div class="card-date">Mar 30, 2017 · Kennedy Space Center</div>
+          <div class="card-title">SES-10: First Orbital Reflight</div>
+          <p class="card-body">
+            The same B1021 booster from CRS-8 was refurbished and flown to orbit a second time,
+            proving orbital hardware reuse was economically viable.
+          </p>
+          <div class="card-expand-hint">+ Click for telemetry specs</div>
+          <div class="card-details">
+            <div class="spec-row"><span>Reflown Core</span><span>B1021-2</span></div>
+            <div class="spec-row"><span>Payload</span><span>SES-10 Comms Satellite</span></div>
+            <div class="spec-row"><span>Outcome</span><span>Second successful ocean landing</span></div>
+          </div>
+        </article>
+
+        <article class="interactive-card" tabindex="0">
+          <div class="card-date">Feb 6, 2018 · LC-39A</div>
+          <div class="card-title">Falcon Heavy Synchronized Landing</div>
+          <p class="card-body">
+            Two side boosters returned simultaneously to Cape Canaveral, touching down within seconds
+            of each other in twin sonic booms.
+          </p>
+          <div class="card-expand-hint">+ Click for telemetry specs</div>
+          <div class="card-details">
+            <div class="spec-row"><span>Liftoff Thrust</span><span>22.8 MN (27 Merlins)</span></div>
+            <div class="spec-row"><span>Landing Pads</span><span>LZ-1 &amp; LZ-2 Simultaneous</span></div>
+            <div class="spec-row"><span>Status</span><span>Operational Heavy-Lift Fleet</span></div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 4. STRATOSPHERE -->
+    <section id="stratosphere" class="layer-section">
+      <div class="layer-tag">ALT 28 KM · STRATOSPHERE</div>
+      <h2 class="reveal">Block 5 &amp; Industrial Launch Cadence</h2>
+      <p class="lead reveal">
+        Introduced in 2018, Falcon 9 Block 5 replaced aluminum grid fins with forged titanium, upgraded
+        thermal protection, and enabled boosters to fly more than 20 times with minimal refurbishment.
+      </p>
+
+      <div class="econ-panel reveal" id="econ-panel">
+        <div class="card-date" style="margin-bottom: 18px;">LAUNCH COST PER KILOGRAM TO LEO (APPROXIMATE)</div>
+
+        <div class="bar-row">
+          <div class="bar-header">
+            <span>Legacy Expendable Launchers (Space Shuttle / Atlas Era)</span>
+            <span>~$18,000 – $54,000 / kg</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" data-width="96%" style="background: #64748b;"></div>
+          </div>
+        </div>
+
+        <div class="bar-row">
+          <div class="bar-header">
+            <span>Falcon 9 Reusable (Commercial Rideshare / Internal)</span>
+            <span>~$2,700 / kg</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" data-width="24%" style="background: linear-gradient(90deg, #38bdf8, #818cf8);"></div>
+          </div>
+        </div>
+
+        <div class="bar-row">
+          <div class="bar-header">
+            <span>Starship Target (Full &amp; Rapid Reusability)</span>
+            <span>&lt; $200 / kg (Goal)</span>
+          </div>
+          <div class="bar-track">
+            <div class="bar-fill" data-width="6%" style="background: var(--accent-emerald);"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. TROPOSPHERE -->
+    <section id="troposphere" class="layer-section">
+      <div class="layer-tag">ALT 8 KM · TROPOSPHERE · SUBSONIC APPROACH</div>
+      <h2 class="reveal">Starship: 100% Rapid Reusability</h2>
+      <p class="lead reveal">
+        Falcon 9 still expends its upper stage on every flight. Starship and Super Heavy are designed
+        to recover both stages—eliminating landing legs on the booster entirely in favor of tower-mounted catch arms.
+      </p>
+
+      <div class="cards-grid reveal">
+        <article class="interactive-card" tabindex="0">
+          <div class="card-date">ARCHITECTURE · STAINLESS STEEL</div>
+          <div class="card-title">304L Steel &amp; Raptor Engines</div>
+          <p class="card-body">
+            33 methalox Raptor engines power Super Heavy, burning liquid methane and oxygen—chosen
+            for clean combustion, rapid re-ignition, and in-situ propellant production on Mars.
+          </p>
+          <div class="card-expand-hint">+ Click for telemetry specs</div>
+          <div class="card-details">
+            <div class="spec-row"><span>Full Stack Height</span><span>121 meters</span></div>
+            <div class="spec-row"><span>Booster Engines</span><span>33 × Raptor (Full-Flow Staged)</span></div>
+            <div class="spec-row"><span>Heat Shield</span><span>~18,000 Hexagonal Ceramic Tiles</span></div>
+          </div>
+        </article>
+
+        <article class="interactive-card" tabindex="0">
+          <div class="card-date">OCT 13, 2024 · STARBASE, TEXAS</div>
+          <div class="card-title">Flight 5: First Mechazilla Catch</div>
+          <p class="card-body">
+            Super Heavy Booster 12 decelerated from supersonic speeds, steered into the launch tower,
+            and settled onto the mechanical chopsticks—shifting landing hardware from rocket to ground.
+          </p>
+          <div class="card-expand-hint">+ Click for telemetry specs</div>
+          <div class="card-details">
+            <div class="spec-row"><span>Booster Mass (Dry)</span><span>~250 Metric Tons</span></div>
+            <div class="spec-row"><span>Catch Hardware</span><span>2 × Hydraulic Chopstick Arms</span></div>
+            <div class="spec-row"><span>Benefit</span><span>Zero leg mass + instant restacking</span></div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 6. GROUND LEVEL: MECHAZILLA CATCH -->
+    <section id="catch-section" class="layer-section">
+      <div class="catch-stage">
+        <div class="catch-header">
+          <div>
+            <div class="card-date" style="margin-bottom: 4px;">ALT 0.0 KM · STARBASE ORBITAL PAD A</div>
+            <h2 style="font-size: 1.55rem; margin-bottom: 0;">Mechazilla Tower Catch</h2>
+          </div>
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <span class="catch-status-badge" id="catch-badge">FINAL APPROACH // BURN ACTIVE</span>
+            <button class="btn-ghost" id="replay-catch-btn" type="button">Replay Catch</button>
+          </div>
+        </div>
+
+        <!-- Scroll-Driven Mechazilla SVG -->
+        <svg id="mechazilla-svg" viewBox="0 0 900 360" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <!-- Horizon / Ground -->
+          <rect x="0" y="318" width="900" height="42" fill="#0b1120"/>
+          <line x1="0" y1="318" x2="900" y2="318" stroke="rgba(255,255,255,0.22)" stroke-width="1.5"/>
+
+          <!-- Orbital Launch Mount (OLM) -->
+          <rect x="440" y="276" width="110" height="42" rx="4" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>
+          <line x1="455" y1="276" x2="455" y2="318" stroke="#334155" stroke-width="3"/>
+          <line x1="535" y1="276" x2="535" y2="318" stroke="#334155" stroke-width="3"/>
+
+          <!-- Mechazilla Lattice Tower -->
+          <g id="tower">
+            <rect x="310" y="24" width="66" height="294" fill="#111827" stroke="#64748b" stroke-width="2"/>
+            <!-- Truss X-bracing -->
+            <path d="M310 60 L376 110 M376 60 L310 110
+                     M310 110 L376 160 M376 110 L310 160
+                     M310 160 L376 210 M376 160 L310 210
+                     M310 210 L376 260 M376 210 L310 260
+                     M310 260 L376 318 M376 260 L310 318"
+                  stroke="#334155" stroke-width="1.6"/>
+            <!-- Carriage Rail -->
+            <rect x="374" y="34" width="8" height="270" fill="#475569"/>
+          </g>
+
+          <!-- Descending Super Heavy Booster -->
+          <g id="catching-booster" transform="translate(495, -40)">
+            <!-- Landing Burn Plume -->
+            <g id="booster-plume">
+              <path d="M-16 146 Q0 230 16 146 Z" fill="url(#catchFlame)"/>
+              <path d="M-8 146 Q0 198 8 146 Z" fill="#fffbeb"/>
+            </g>
+            <!-- Stainless Steel Cylinder -->
+            <rect x="-22" y="0" width="44" height="145" rx="3" fill="url(#steelGrad)" stroke="#cbd5e1" stroke-width="1"/>
+            <!-- Hot-staging Ring -->
+            <rect x="-22" y="0" width="44" height="14" fill="#1e293b"/>
+            <!-- Catch Pins -->
+            <rect x="-28" y="24" width="6" height="5" rx="1" fill="#38bdf8"/>
+            <rect x="22" y="24" width="6" height="5" rx="1" fill="#38bdf8"/>
+            <!-- Grid Fins -->
+            <rect x="-32" y="16" width="10" height="4" rx="1" fill="#94a3b8"/>
+            <rect x="22" y="16" width="10" height="4" rx="1" fill="#94a3b8"/>
+            <!-- Engine Skirt -->
+            <rect x="-20" y="142" width="40" height="6" fill="#334155"/>
+          </g>
+
+          <!-- Mechazilla Chopstick Arms (Carriage + Left/Right Arms) -->
+          <g id="chopsticks-carriage" transform="translate(0, 128)">
+            <rect x="366" y="-12" width="24" height="32" rx="3" fill="#475569" stroke="#94a3b8" stroke-width="1.5"/>
+            <!-- Back Arm -->
+            <rect id="arm-back" x="388" y="-5" width="160" height="8" rx="3" fill="#64748b"/>
+            <!-- Front Clamping Arm -->
+            <rect id="arm-front" x="388" y="3" width="164" height="10" rx="3" fill="#e2e8f0" stroke="#94a3b8" stroke-width="1"/>
+            <!-- Catch Indicator Light -->
+            <circle id="arm-light" cx="542" cy="8" r="3.5" fill="#fb923c"/>
+          </g>
+
+          <defs>
+            <linearGradient id="steelGrad" x1="-22" y1="0" x2="22" y2="0" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#94a3b8"/>
+              <stop offset="0.35" stop-color="#f8fafc"/>
+              <stop offset="0.7" stop-color="#cbd5e1"/>
+              <stop offset="1" stop-color="#64748b"/>
+            </linearGradient>
+            <linearGradient id="catchFlame" x1="0" y1="146" x2="0" y2="230" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#38bdf8"/>
+              <stop offset="0.35" stop-color="#fb923c"/>
+              <stop offset="1" stop-color="#ef4444" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+        </svg>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      /* =========================================================
+         1. PHYSICS-BASED ROCKET CURSOR (SPEED & DIRECTION ROCKING)
+         ========================================================= */
+      const rocketCursor = document.getElementById('rocket-cursor');
+      const rocketInner = document.getElementById('rocket-inner');
+      const cursorFlame = document.getElementById('cursor-flame');
+
+      let mouseX = window.innerWidth / 2;
+      let mouseY = window.innerHeight / 2;
+      let curX = mouseX;
+      let curY = mouseY;
+      let currentAngle = 0;
+
+      window.addEventListener('mousemove', (e) => {
+        mouseX = e.clientX;
+        mouseY = e.clientY;
+      }, { passive: true });
+
+      // Click telemetry ping
+      window.addEventListener('click', (e) => {
+        const ping = document.createElement('div');
+        ping.className = 'click-ping';
+        ping.style.left = `${e.clientX}px`;
+        ping.style.top = `${e.clientY}px`;
+        document.body.appendChild(ping);
+        setTimeout(() => ping.remove(), 580);
+      });
+
+      /* =========================================================
+         2. STARFIELD & RE-ENTRY PARTICLE CANVAS
+         ========================================================= */
+      const canvas = document.getElementById('space-canvas');
+      const ctx = canvas.getContext('2d');
+      let width, height;
+      const stars = [];
+      const STAR_COUNT = 220;
+
+      function resizeCanvas() {
+        width = canvas.width = window.innerWidth;
+        height = canvas.height = window.innerHeight;
+      }
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+
+      for (let i = 0; i < STAR_COUNT; i++) {
+        stars.push({
+          x: Math.random() * width,
+          y: Math.random() * height,
+          r: Math.random() * 1.5 + 0.3,
+          baseAlpha: Math.random() * 0.7 + 0.25,
+          phase: Math.random() * Math.PI * 2,
+          speed: Math.random() * 0.02 + 0.008,
+          depth: Math.random() * 0.8 + 0.2
+        });
+      }
+
+      /* =========================================================
+         3. ATMOSPHERIC COLOR INTERPOLATION
+         ========================================================= */
+      const skyBackdrop = document.getElementById('sky-backdrop');
+      const hudAlt = document.getElementById('hud-alt');
+      const hudLayer = document.getElementById('hud-layer');
+      const hudStatus = document.getElementById('hud-status');
+      const altFill = document.getElementById('altitude-fill');
+      const altPip = document.getElementById('altitude-pip');
+
+      const skyStops = [
+        { p: 0.00, top: [3, 5, 10],    bot: [7, 11, 24] },     // Exosphere
+        { p: 0.22, top: [6, 12, 28],   bot: [14, 24, 52] },    // Thermosphere
+        { p: 0.44, top: [15, 23, 48],  bot: [42, 28, 46] },    // Mesosphere (re-entry hint)
+        { p: 0.66, top: [20, 52, 92],  bot: [46, 98, 146] },   // Stratosphere
+        { p: 0.85, top: [52, 118, 168],bot: [158, 134, 116] }, // Troposphere dusk
+        { p: 1.00, top: [18, 30, 54],  bot: [28, 22, 34] }     // Starbase landing pad
+      ];
+
+      function lerp(a, b, t) { return a + (b - a) * t; }
+
+      function getSkyGradient(progress) {
+        let lower = skyStops[0];
+        let upper = skyStops[skyStops.length - 1];
+        for (let i = 0; i < skyStops.length - 1; i++) {
+          if (progress >= skyStops[i].p && progress <= skyStops[i + 1].p) {
+            lower = skyStops[i];
+            upper = skyStops[i + 1];
+            break;
+          }
+        }
+        const span = Math.max(upper.p - lower.p, 0.0001);
+        const t = (progress - lower.p) / span;
+        const r1 = Math.round(lerp(lower.top[0], upper.top[0], t));
+        const g1 = Math.round(lerp(lower.top[1], upper.top[1], t));
+        const b1 = Math.round(lerp(lower.top[2], upper.top[2], t));
+        const r2 = Math.round(lerp(lower.bot[0], upper.bot[0], t));
+        const g2 = Math.round(lerp(lower.bot[1], upper.bot[1], t));
+        const b2 = Math.round(lerp(lower.bot[2], upper.bot[2], t));
+        return `linear-gradient(180deg, rgb(${r1},${g1},${b1}) 0%, rgb(${r2},${g2},${b2}) 100%)`;
+      }
+
+      /* =========================================================
+         4. AMBIENT ENTITIES & MECHAZILLA CATCH ELEMENTS
+         ========================================================= */
+      const sat1 = document.getElementById('sat-1');
+      const sat2 = document.getElementById('sat-2');
+      const plane1 = document.getElementById('plane-1');
+      const plane2 = document.getElementById('plane-2');
+      const cloud1 = document.getElementById('cloud-1');
+      const cloud2 = document.getElementById('cloud-2');
+
+      const catchingBooster = document.getElementById('catching-booster');
+      const boosterPlume = document.getElementById('booster-plume');
+      const armFront = document.getElementById('arm-front');
+      const armLight = document.getElementById('arm-light');
+      const catchBadge = document.getElementById('catch-badge');
+      const replayBtn = document.getElementById('replay-catch-btn');
+
+      let replayOverride = null; // 0..1 when user clicks Replay
+
+      replayBtn.addEventListener('click', () => {
+        replayOverride = 0;
+      });
+
+      function updateMechazilla(t) {
+        // t goes from 0 (approaching) to 1 (caught)
+        const clamped = Math.max(0, Math.min(1, t));
+        // Ease-out descent from Y = -70 to Y = 104 (catch pins aligned at arm level)
+        const eased = 1 - Math.pow(1 - clamped, 3);
+        const boosterY = lerp(-70, 104, eased);
+        // Subtle horizontal stabilization sway that settles to 0
+        const swayX = Math.sin(clamped * Math.PI * 2) * (1 - clamped) * 18;
+        const tilt = (1 - clamped) * 5;
+
+        catchingBooster.setAttribute(
+          'transform',
+          `translate(${495 + swayX}, ${boosterY}) rotate(${tilt})`
+        );
+
+        // Plume active during descent, cuts off once caught
+        const plumeOpacity = clamped > 0.94 ? 0 : Math.min(1, 0.4 + clamped * 0.6);
+        const plumeScale = 0.7 + Math.sin(performance.now() * 0.04) * 0.15;
+        boosterPlume.setAttribute('opacity', plumeOpacity.toFixed(2));
+        boosterPlume.setAttribute('transform', `scale(1, ${plumeScale.toFixed(2)})`);
+
+        // Arms clamp slightly inward at t > 0.85
+        const clampPhase = Math.max(0, (clamped - 0.85) / 0.15);
+        armFront.setAttribute('y', lerp(10, 2, clampPhase).toFixed(1));
+
+        if (clamped >= 0.96) {
+          armLight.setAttribute('fill', '#34d399');
+          catchBadge.textContent = 'BOOSTER CAUGHT // NOMINAL';
+          catchBadge.classList.add('caught');
+        } else {
+          armLight.setAttribute('fill', '#fb923c');
+          catchBadge.textContent = 'FINAL APPROACH // BURN ACTIVE';
+          catchBadge.classList.remove('caught');
+        }
+      }
+
+      /* =========================================================
+         5. MAIN ANIMATION LOOP
+         ========================================================= */
+      let time = 0;
+
+      function animate() {
+        time += 0.016;
+
+        // --- A. Rocket Cursor Physics ---
+        const dx = mouseX - curX;
+        const dy = mouseY - curY;
+        curX += dx * 0.22;
+        curY += dy * 0.22;
+
+        const speed = Math.hypot(dx, dy);
+        // Rock based on horizontal velocity + slight pitch from vertical speed
+        const targetAngle = Math.max(-38, Math.min(38, dx * 1.45));
+        currentAngle += (targetAngle - currentAngle) * 0.16;
+
+        rocketCursor.style.transform = `translate3d(${curX - 22}px, ${curY - 12}px, 0)`;
+        rocketInner.style.transform = `rotate(${currentAngle.toFixed(2)}deg)`;
+
+        const flameScale = Math.min(1.65, 0.55 + speed * 0.045);
+        cursorFlame.style.transform = `scaleY(${flameScale.toFixed(2)})`;
+        cursorFlame.style.opacity = Math.min(1, 0.35 + speed * 0.035).toFixed(2);
+
+        // --- B. Scroll Progress & Telemetry ---
+        const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+        const scrollY = window.scrollY;
+        const progress = Math.max(0, Math.min(1, scrollY / maxScroll));
+
+        skyBackdrop.style.background = getSkyGradient(progress);
+
+        // Altitude (exponential feel from 400 km down to 0 km)
+        const altitudeKm = Math.max(0, 400 * Math.pow(1 - progress, 2.2));
+        hudAlt.textContent = altitudeKm < 10
+          ? `${altitudeKm.toFixed(2)} km`
+          : `${altitudeKm.toFixed(1)} km`;
+        altFill.style.height = `${(progress * 100).toFixed(1)}%`;
+        altPip.style.top = `${(progress * 100).toFixed(1)}%`;
+
+        if (progress < 0.16) {
+          hudLayer.textContent = 'EXOSPHERE';
+          hudStatus.textContent = 'ORBITAL';
+        } else if (progress < 0.36) {
+          hudLayer.textContent = 'THERMOSPHERE';
+          hudStatus.textContent = 'BOOSTBACK';
+        } else if (progress < 0.56) {
+          hudLayer.textContent = 'MESOSPHERE';
+          hudStatus.textContent = 'ENTRY BURN';
+        } else if (progress < 0.76) {
+          hudLayer.textContent = 'STRATOSPHERE';
+          hudStatus.textContent = 'AERO GUIDE';
+        } else if (progress < 0.94) {
+          hudLayer.textContent = 'TROPOSPHERE';
+          hudStatus.textContent = 'LANDING BURN';
+        } else {
+          hudLayer.textContent = 'STARBASE PAD A';
+          hudStatus.textContent = 'CAUGHT';
+        }
+
+        // --- C. Starfield Canvas ---
+        ctx.clearRect(0, 0, width, height);
+        const starVisibility = Math.max(0, 1 - progress * 1.65);
+
+        if (starVisibility > 0.01) {
+          for (const s of stars) {
+            const twinkle = 0.65 + 0.35 * Math.sin(time * 2.4 + s.phase);
+            const yPos = (s.y - scrollY * 0.12 * s.depth) % height;
+            const wrappedY = yPos < 0 ? yPos + height : yPos;
+            ctx.beginPath();
+            ctx.arc(s.x, wrappedY, s.r, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(235, 244, 255, ${(s.baseAlpha * twinkle * starVisibility).toFixed(3)})`;
+            ctx.fill();
+          }
+        }
+
+        // Subtle Re-entry Plasma Streaks in Mesosphere (progress 0.34 - 0.58)
+        if (progress > 0.34 && progress < 0.58) {
+          const intensity = Math.sin(((progress - 0.34) / 0.24) * Math.PI);
+          ctx.strokeStyle = `rgba(251, 146, 60, ${(0.22 * intensity).toFixed(3)})`;
+          ctx.lineWidth = 1.2;
+          for (let i = 0; i < 14; i++) {
+            const px = ((i * 173 + time * 40) % width);
+            const py = ((i * 97 - time * 260) % height + height) % height;
+            ctx.beginPath();
+            ctx.moveTo(px, py);
+            ctx.lineTo(px, py + 32);
+            ctx.stroke();
+          }
+        }
+
+        // --- D. Ambient Satellites, Airplanes & Clouds ---
+        // Satellites (visible 0.06 to 0.42)
+        const satVis = (progress > 0.05 && progress < 0.44) ? 0.85 : 0;
+        sat1.style.opacity = satVis;
+        sat2.style.opacity = satVis * 0.8;
+        const satTravel1 = ((time * 38) % (width + 260));
+        const satTravel2 = ((time * 26) % (width + 260));
+        sat1.style.transform = `translate3d(${satTravel1}px, ${Math.sin(time) * 8}px, 0)`;
+        sat2.style.transform = `translate3d(${-satTravel2}px, ${Math.cos(time * 0.8) * 6}px, 0)`;
+
+        // Airplanes (visible 0.54 to 0.84)
+        const planeVis = (progress > 0.54 && progress < 0.84) ? 0.85 : 0;
+        plane1.style.opacity = planeVis;
+        plane2.style.opacity = planeVis * 0.75;
+        const planeTravel1 = ((time * 68) % (width + 340));
+        const planeTravel2 = ((time * 52) % (width + 340));
+        plane1.style.transform = `translate3d(${planeTravel1}px, 0, 0)`;
+        plane2.style.transform = `translate3d(${-planeTravel2}px, 0, 0)`;
+
+        // Clouds (visible 0.70 to 0.96)
+        const cloudVis = (progress > 0.70 && progress < 0.97) ? 0.9 : 0;
+        cloud1.style.opacity = cloudVis;
+        cloud2.style.opacity = cloudVis;
+        cloud1.style.transform = `translate3d(${Math.sin(time * 0.15) * 28}px, ${(0.82 - progress) * 140}px, 0)`;
+        cloud2.style.transform = `translate3d(${Math.cos(time * 0.12) * -32}px, ${(0.86 - progress) * 180}px, 0)`;
+
+        // --- E. Final Mechazilla Catch ---
+        if (replayOverride !== null) {
+          replayOverride += 0.012;
+          updateMechazilla(replayOverride);
+          if (replayOverride >= 1) replayOverride = null;
+        } else {
+          // Driven smoothly by final 14% of scroll
+          const catchProgress = (progress - 0.86) / 0.14;
+          updateMechazilla(catchProgress);
+        }
+
+        requestAnimationFrame(animate);
+      }
+
+      animate();
+
+      /* =========================================================
+         6. INTERACTIVE CARDS, COUNTERS & SCROLL REVEAL
+         ========================================================= */
+      document.querySelectorAll('.interactive-card').forEach((card) => {
+        const toggle = () => {
+          card.classList.toggle('expanded');
+          const hint = card.querySelector('.card-expand-hint');
+          if (hint) {
+            hint.textContent = card.classList.contains('expanded')
+              ? '− Hide telemetry specs'
+              : '+ Click for telemetry specs';
+          }
+        };
+        card.addEventListener('click', toggle);
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggle();
+          }
+        });
+      });
+
+      // Scroll Reveal Observer
+      const revealObserver = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('visible');
+
+            // Animate counters inside stats-grid
+            entry.target.querySelectorAll('[data-count]').forEach((el) => {
+              if (el.dataset.animated) return;
+              el.dataset.animated = '1';
+              const target = parseInt(el.dataset.count, 10);
+              const suffix = el.dataset.suffix || '';
+              const duration = 1100;
+              const start = performance.now();
+              const step = (now) => {
+                const p = Math.min(1, (now - start) / duration);
+                const val = Math.floor(target * (1 - Math.pow(1 - p, 3)));
+                el.textContent = val + suffix;
+                if (p < 1) requestAnimationFrame(step);
+                else el.textContent = target + suffix;
+              };
+              requestAnimationFrame(step);
+            });
+
+            // Animate economics bars
+            entry.target.querySelectorAll('.bar-fill').forEach((bar) => {
+              bar.style.width = bar.dataset.width;
+            });
+          }
+        });
+      }, { threshold: 0.16 });
+
+      document.querySelectorAll('.reveal').forEach((el) => revealObserver.observe(el));
+    })();
+  </script>
+</body>
+</html>
