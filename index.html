@@ -20,7 +20,7 @@
     :root {
       --ink-primary: #faf9f6;
       --ink-secondary: rgba(235, 240, 248, 0.74);
-      --ink-muted: rgba(210, 222, 240, 0.44);
+      --ink-muted: rgba(210, 222, 240, 0.46);
       --hairline: rgba(255, 255, 255, 0.11);
       --glass: rgba(14, 18, 28, 0.56);
       --glass-border: rgba(255, 255, 255, 0.13);
@@ -35,12 +35,17 @@
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
-    /* Note: scroll-behavior must remain auto so Lenis inertia has full control */
-    html, body {
+    html {
       background-color: #03050a;
       color: var(--ink-primary);
       font-family: var(--font-sans);
-      overflow-x: hidden;
+    }
+
+    body {
+      background: transparent;
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      overflow-x: clip;
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
     }
@@ -52,19 +57,20 @@
     }
 
     /* =========================================
-       ATMOSPHERIC & 3D BACKGROUND STACK
+       POSITIVE Z-INDEX BACKGROUND STACK (0..4)
        ========================================= */
     #sky-backdrop {
       position: fixed;
       inset: 0;
-      z-index: -6;
+      z-index: 0;
       background: #03050a;
+      pointer-events: none;
     }
 
     #reentry-glow {
       position: fixed;
       inset: 0;
-      z-index: -5;
+      z-index: 1;
       pointer-events: none;
       opacity: 0;
       background:
@@ -76,14 +82,14 @@
     #webgl-3d {
       position: fixed;
       inset: 0;
-      z-index: -4;
+      z-index: 2;
       pointer-events: none;
     }
 
     #ambient-layer {
       position: fixed;
       inset: 0;
-      z-index: -3;
+      z-index: 3;
       pointer-events: none;
       overflow: hidden;
     }
@@ -91,7 +97,7 @@
     #fx-canvas {
       position: fixed;
       inset: 0;
-      z-index: -2;
+      z-index: 4;
       pointer-events: none;
     }
 
@@ -434,7 +440,6 @@
       max-width: 580px;
     }
 
-    /* Editorial Telemetry Strip */
     .hero-metrics {
       display: flex;
       justify-content: center;
@@ -459,7 +464,6 @@
       letter-spacing: 0.01em;
     }
 
-    /* Seamless Flight Log Accordion (Zero-Jitter CSS Grid Transition) */
     .flight-log {
       display: flex;
       flex-direction: column;
@@ -472,9 +476,7 @@
       transition: padding-left 0.35s var(--ease-flow);
     }
 
-    .log-entry:hover {
-      padding-left: 10px;
-    }
+    .log-entry:hover { padding-left: 10px; }
 
     .log-head {
       display: flex;
@@ -532,9 +534,7 @@
       margin-top: 16px;
     }
 
-    .log-specs-inner {
-      overflow: hidden;
-    }
+    .log-specs-inner { overflow: hidden; }
 
     .spec-line {
       display: flex;
@@ -548,7 +548,7 @@
 
     .spec-line span:last-child { color: var(--ink-primary); }
 
-    /* Wispr Flow Style Sliding Segmented Control */
+    /* Sliding Segmented Control */
     .seg-control {
       position: relative;
       display: inline-flex;
@@ -587,43 +587,13 @@
 
     .seg-btn.active { color: #090d16; }
 
-    .econ-rows {
-      display: flex;
-      flex-direction: column;
-      gap: 24px;
-    }
+    .econ-rows { display: flex; flex-direction: column; gap: 24px; }
+    .econ-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+    .econ-label { font-size: 0.82rem; color: var(--ink-secondary); }
+    .econ-val { font-family: var(--font-mono); font-size: 0.88rem; color: var(--ink-primary); }
+    .econ-track { height: 2px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+    .econ-fill { height: 100%; background: var(--ink-primary); transition: width 0.7s var(--ease-flow); }
 
-    .econ-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      margin-bottom: 10px;
-    }
-
-    .econ-label {
-      font-size: 0.82rem;
-      color: var(--ink-secondary);
-    }
-
-    .econ-val {
-      font-family: var(--font-mono);
-      font-size: 0.88rem;
-      color: var(--ink-primary);
-    }
-
-    .econ-track {
-      height: 2px;
-      background: rgba(255, 255, 255, 0.12);
-      overflow: hidden;
-    }
-
-    .econ-fill {
-      height: 100%;
-      background: var(--ink-primary);
-      transition: width 0.7s var(--ease-flow);
-    }
-
-    /* Kinetic Scroll Reveal */
     .reveal {
       opacity: 0;
       transform: translateY(28px);
@@ -821,7 +791,7 @@
     </div>
   </div>
 
-  <!-- Wispr Flow Style Detached Floating Pill Nav -->
+  <!-- Detached Floating Pill Nav -->
   <header class="flow-nav-wrap">
     <div class="flow-nav">
       <a href="#exosphere" class="brand magnetic">
@@ -838,7 +808,7 @@
     </div>
   </header>
 
-  <!-- Wispr Flow Signature Bottom Floating Telemetry Pill -->
+  <!-- Floating Bottom Telemetry Pill -->
   <aside id="flow-pill" aria-label="Live Atmospheric Telemetry">
     <div class="flow-wave" id="flow-wave">
       <span class="flow-bar"></span>
@@ -1102,11 +1072,9 @@
 
         <div id="mechazilla-3d-wrap">
           <svg id="mechazilla-svg" viewBox="0 0 1200 640" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <!-- Ground & Subtle Starbase Horizon -->
             <rect x="0" y="572" width="1200" height="68" fill="#060911"/>
             <line x1="0" y1="572" x2="1200" y2="572" stroke="rgba(255,255,255,0.18)" stroke-width="1"/>
 
-            <!-- Minimal Propellant Farm Silhouette -->
             <g opacity="0.38">
               <rect x="118" y="520" width="20" height="52" rx="10" fill="#334155"/>
               <rect x="148" y="520" width="20" height="52" rx="10" fill="#334155"/>
@@ -1114,18 +1082,15 @@
               <rect x="970" y="526" width="54" height="46" rx="4" fill="#1e293b"/>
             </g>
 
-            <!-- Exhaust Steam Cloud -->
             <g id="pad-steam" opacity="0">
               <ellipse cx="670" cy="570" rx="280" ry="42" fill="url(#steamGrad)"/>
               <ellipse cx="670" cy="572" rx="160" ry="22" fill="rgba(251, 146, 60, 0.34)"/>
             </g>
 
-            <!-- Orbital Launch Mount -->
             <rect x="602" y="502" width="136" height="70" rx="4" fill="#121826" stroke="#475569" stroke-width="1.4"/>
             <line x1="624" y1="502" x2="624" y2="572" stroke="#334155" stroke-width="4.5"/>
             <line x1="716" y1="502" x2="716" y2="572" stroke="#334155" stroke-width="4.5"/>
 
-            <!-- Mechazilla Tower -->
             <g id="tower">
               <rect x="424" y="96" width="90" height="476" fill="#0b101d" stroke="#64748b" stroke-width="1.8"/>
               <path d="M424 146 L514 216 M514 146 L424 216
@@ -1140,12 +1105,10 @@
               <circle cx="469" cy="54" r="3" fill="#ef4444"/>
             </g>
 
-            <!-- Back Chopstick Arm -->
             <g transform="translate(0, 294)">
               <rect x="520" y="-12" width="218" height="10" rx="3" fill="#475569"/>
             </g>
 
-            <!-- Descending Super Heavy Booster -->
             <g id="catching-booster" transform="translate(670, 20)">
               <g id="booster-plume">
                 <path d="M-26 210 Q0 375 26 210 Z" fill="url(#catchFlame)"/>
@@ -1160,7 +1123,6 @@
               <rect x="-27" y="204" width="54" height="9" fill="#334155"/>
             </g>
 
-            <!-- Front Chopstick Arm -->
             <g transform="translate(0, 294)">
               <rect x="502" y="-18" width="32" height="48" rx="4" fill="#475569" stroke="#94a3b8" stroke-width="1.4"/>
               <rect id="arm-front" x="530" y="14" width="222" height="14" rx="4" fill="#faf9f6" stroke="#94a3b8" stroke-width="1"/>
@@ -1240,7 +1202,6 @@
     let normMouseX = 0;
     let normMouseY = 0;
 
-    // Spring physics state
     let curX = mouseX, curY = mouseY;
     let velX = 0, velY = 0;
     let angle = 0, angleVel = 0;
@@ -1269,7 +1230,6 @@
       if (e.target.closest(interactiveSelector)) rocketCursor.classList.remove('hovering');
     });
 
-    // Subtle magnetic pull on pills & links
     document.querySelectorAll('.magnetic').forEach((el) => {
       el.addEventListener('mousemove', (e) => {
         const r = el.getBoundingClientRect();
@@ -1486,8 +1446,12 @@
     renderer3D.toneMapping = THREE.ACESFilmicToneMapping;
     renderer3D.toneMappingExposure = 1.18;
 
-    const pmrem = new THREE.PMREMGenerator(renderer3D);
-    scene3D.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    try {
+      const pmrem = new THREE.PMREMGenerator(renderer3D);
+      scene3D.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    } catch {
+      scene3D.add(new THREE.HemisphereLight(0xdbeafe, 0x0f172a, 1.4));
+    }
 
     const sunLight = new THREE.DirectionalLight(0xfff6e8, 2.3);
     sunLight.position.set(12, 10, 14);
@@ -1501,6 +1465,27 @@
     cursorLight.position.set(0, 0, 8);
     scene3D.add(cursorLight);
 
+    // Subtle 3D Earth Horizon Limb in Exosphere Hero
+    const earthGroup = new THREE.Group();
+    const earthBody = new THREE.Mesh(
+      new THREE.SphereGeometry(10.5, 64, 64),
+      new THREE.MeshStandardMaterial({ color: 0x0a1c3a, roughness: 0.75, metalness: 0.1 })
+    );
+    const earthAtmo = new THREE.Mesh(
+      new THREE.SphereGeometry(10.72, 64, 64),
+      new THREE.MeshBasicMaterial({
+        color: 0x60a5fa,
+        transparent: true,
+        opacity: 0.18,
+        side: THREE.BackSide,
+        blending: THREE.AdditiveBlending
+      })
+    );
+    earthGroup.add(earthBody, earthAtmo);
+    earthGroup.position.set(0, -13.1, -6);
+    scene3D.add(earthGroup);
+
+    // PBR Materials
     const falconTex = makeFalconHullTextures();
     const steelTex = makeSteelTextures();
     const hexTileTex = makeHexTileTextures();
@@ -1737,7 +1722,7 @@
     starGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
     const starPoints = new THREE.Points(
       starGeo,
-      new THREE.PointsMaterial({ color: 0xf4f8ff, size: 0.08, transparent: true, opacity: 0.9 })
+      new THREE.PointsMaterial({ color: 0xf4f8ff, size: 0.085, transparent: true, opacity: 0.92 })
     );
     scene3D.add(starPoints);
 
@@ -1840,7 +1825,7 @@
     }
 
     function updateSlot3D(slot, time) {
-      if (width < 880) { slot.group.visible = false; return; }
+      if (width < 700) { slot.group.visible = false; return; }
       const rect = slot.section.getBoundingClientRect();
       const local = (height - rect.top) / (height + rect.height);
       if (local <= 0.02 || local >= 0.98) { slot.group.visible = false; return; }
@@ -1890,7 +1875,7 @@
       prevScrollY = scrollY;
       clickImpulse *= 0.9;
 
-      // --- A. Spring-Damper Rocket Cursor ---
+      // Spring-Damper Rocket Cursor
       const forceX = (mouseX - curX) * 0.15;
       const forceY = (mouseY - curY) * 0.15;
       velX = (velX + forceX) * 0.72;
@@ -1924,15 +1909,14 @@
         });
       }
 
-      // --- B. Reactive Wispr Flow Waveform Bars ---
+      // Reactive Waveform Bars
       const energy = clamp(speed * 0.09 + scrollVelocity * 0.06 + clickImpulse * 1.4, 0.12, 1.4);
       flowBars.forEach((bar, i) => {
         const wave = 0.5 + 0.5 * Math.sin(time * 7.5 + i * 0.95);
-        const h = 4 + wave * 13 * energy;
-        bar.style.height = `${h.toFixed(1)}px`;
+        bar.style.height = `${(4 + wave * 13 * energy).toFixed(1)}px`;
       });
 
-      // --- C. Atmospheric Progress & Telemetry Pill ---
+      // Atmospheric Progress & Telemetry Pill
       const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
       const progress = clamp(scrollY / maxScroll, 0, 1);
 
@@ -1955,7 +1939,7 @@
 
       pillReplay.classList.toggle('visible', progress > 0.88);
 
-      // --- D. 2D FX Canvas (Particles, Re-entry Streaks, Radar Tethers) ---
+      // 2D FX Canvas
       fxCtx.clearRect(0, 0, width, height);
 
       if (reentryIntensity > 0.02) {
@@ -1978,7 +1962,7 @@
         fxCtx.fill();
       }
 
-      // --- E. Continuous Autonomous Traffic + Mouse Proximity Evasion ---
+      // Autonomous Traffic + Radar Lock
       crafts.forEach((c, idx) => {
         const visible = progress >= c.minP && progress <= c.maxP;
         c.el.style.opacity = visible ? '0.88' : '0';
@@ -2016,9 +2000,16 @@
       cloud1.style.transform = `translate3d(${Math.sin(time * 0.18) * 38 + normMouseX * -22}px, ${(0.80 - progress) * 230}px, 0)`;
       cloud2.style.transform = `translate3d(${Math.cos(time * 0.15) * -42 + normMouseX * 26}px, ${(0.83 - progress) * 270}px, 0)`;
 
-      // --- F. Three.js PBR Scene ---
+      // Three.js Scene Update
       cursorLight.position.set(normMouseX * 9, -normMouseY * 6, 8);
       cursorLight.color.setHex(reentryIntensity > 0.3 ? 0xfb923c : 0x93c5fd);
+
+      // Hero Earth Horizon sinks & fades as you enter the atmosphere
+      const earthVis = clamp(1 - progress * 5.2, 0, 1);
+      earthGroup.visible = earthVis > 0.01;
+      earthGroup.position.y = lerp(-13.1, -18.5, 1 - earthVis);
+      earthGroup.rotation.y = time * 0.02 + normMouseX * 0.08;
+      earthAtmo.material.opacity = 0.22 * earthVis;
 
       camera3D.position.x += (normMouseX * 0.55 - camera3D.position.x) * 0.055;
       camera3D.position.y += (-normMouseY * 0.4 - camera3D.position.y) * 0.055;
@@ -2055,7 +2046,7 @@
       starPoints.rotation.z = time * 0.012;
       renderer3D.render(scene3D, camera3D);
 
-      // --- G. Mechazilla Catch ---
+      // Mechazilla Catch
       mech3DWrap.style.transform = `rotateY(${(normMouseX * 4.5).toFixed(2)}deg) rotateX(${(-normMouseY * 3.0).toFixed(2)}deg)`;
       if (replayOverride !== null) {
         replayOverride += 0.011;
@@ -2087,13 +2078,12 @@
       entry.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
     });
 
-    // Sliding Segmented Control
     const segIndicator = document.getElementById('seg-indicator');
     const segBtns = Array.from(document.querySelectorAll('.seg-btn'));
     const modes = {
-      catch:      { payload: '100 – 150 t', pW: '96%', cost: '< $200 / kg',     cW: '95%', rec: '100% (Both Stages)',       rW: '100%' },
-      asds:       { payload: '17.5 t',      pW: '32%', cost: '~$2,700 / kg',    cW: '68%', rec: '~75% (Booster + Fairings)', rW: '75%' },
-      expendable: { payload: '22.8 t',      pW: '40%', cost: '$18,000+ / kg',   cW: '14%', rec: '0% (Discarded)',            rW: '3%' }
+      catch:      { payload: '100 – 150 t', pW: '96%', cost: '< $200 / kg',   cW: '95%', rec: '100% (Both Stages)',        rW: '100%' },
+      asds:       { payload: '17.5 t',      pW: '32%', cost: '~$2,700 / kg',  cW: '68%', rec: '~75% (Booster + Fairings)', rW: '75%' },
+      expendable: { payload: '22.8 t',      pW: '40%', cost: '$18,000+ / kg', cW: '14%', rec: '0% (Discarded)',            rW: '3%' }
     };
 
     function positionSegIndicator() {
@@ -2120,7 +2110,6 @@
 
     requestAnimationFrame(positionSegIndicator);
 
-    // Scroll Reveal & Counter Animation
     const revealObserver = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
         if (!entry.isIntersecting) return;
